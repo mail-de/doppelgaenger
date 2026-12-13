@@ -41,6 +41,9 @@ const (
 	headerSessionID             = "X-Session-ID"
 	headerLocation              = "Location"
 	headerSetCookie             = "Set-Cookie"
+
+	// statusClientClosedRequest is the non-standard status of a request whose client closed it before the response.
+	statusClientClosedRequest = 499
 )
 
 // Handler handles incoming proxy requests.
@@ -516,10 +519,46 @@ func (h *Handler) callPrimary(
 	return primaryRes, true
 }
 
+// failPrimarySession ends a request whose primary session could not be opened, unless its client already went away.
 func (h *Handler) failPrimarySession(c *gin.Context, err error, request httpRequestContext, traceID, corrID string, outcome *string, spanErr *error) {
+	if h.abortClientCanceled(c, err, request, traceID, corrID, outcome, 0) {
+		return
+	}
+
 	*outcome = observability.OutcomePrimaryError
 	*spanErr = err
-	h.logger.Error("primary_session_failed",
+	h.logger.Error("primary_session_failed", primaryFailureLogArgs(request, traceID, corrID, err)...)
+	c.AbortWithStatus(http.StatusServiceUnavailable)
+}
+
+// abortClientCanceled ends a request whose client went away before the primary answered. Such a request is no
+// primary failure: it is logged at notice, counted as client_canceled and answered with 499, the status for a
+// request the client closed. It reports false and does nothing for any other error.
+func (h *Handler) abortClientCanceled(
+	c *gin.Context,
+	err error,
+	request httpRequestContext,
+	traceID string,
+	corrID string,
+	outcome *string,
+	durationMillis int64,
+) bool {
+	if !observability.ClientCanceled(c.Request.Context(), err) {
+		return false
+	}
+
+	*outcome = observability.OutcomeClientCanceled
+
+	args := append(primaryFailureLogArgs(request, traceID, corrID, err), "dur_ms", durationMillis)
+	h.logger.Log(context.Background(), logging.LevelNotice, "client_closed_request", args...)
+	c.AbortWithStatus(statusClientClosedRequest)
+
+	return true
+}
+
+// primaryFailureLogArgs returns the request identity and error fields shared by every primary failure record.
+func primaryFailureLogArgs(request httpRequestContext, traceID, corrID string, err error) []any {
+	return []any{
 		"req_id", request.reqID,
 		"trace_id", traceID,
 		"x_request_id", corrID,
@@ -527,10 +566,10 @@ func (h *Handler) failPrimarySession(c *gin.Context, err error, request httpRequ
 		"method", request.method,
 		"path", request.path,
 		"err", err.Error(),
-	)
-	c.AbortWithStatus(http.StatusServiceUnavailable)
+	}
 }
 
+// failPrimaryRequest ends a request whose primary exchange failed, unless its client already went away.
 func (h *Handler) failPrimaryRequest(
 	c *gin.Context,
 	err error,
@@ -542,18 +581,13 @@ func (h *Handler) failPrimaryRequest(
 	durationMillis int64,
 	attempts int,
 ) {
+	if h.abortClientCanceled(c, err, request, traceID, corrID, outcome, durationMillis) {
+		return
+	}
+
 	*outcome = observability.OutcomePrimaryError
 	*spanErr = err
-	args := []any{
-		"req_id", request.reqID,
-		"trace_id", traceID,
-		"x_request_id", corrID,
-		"remote", request.remoteAddr,
-		"method", request.method,
-		"path", request.path,
-		"err", err.Error(),
-		"dur_ms", durationMillis,
-	}
+	args := append(primaryFailureLogArgs(request, traceID, corrID, err), "dur_ms", durationMillis)
 
 	// Attempts are only reported when failover made more than one, so the
 	// record is unchanged without failover.

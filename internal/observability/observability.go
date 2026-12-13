@@ -30,7 +30,9 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
+	grpccodes "google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"doppelgaenger/internal/config"
 	"doppelgaenger/internal/health"
@@ -65,6 +67,8 @@ const (
 
 	// OutcomeBadRequest labels invalid ingress requests.
 	OutcomeBadRequest = "bad_request"
+	// OutcomeClientCanceled labels ingress requests whose client went away before the primary answered.
+	OutcomeClientCanceled = "client_canceled"
 	// OutcomeError labels generic ingress failures.
 	OutcomeError = "error"
 	// OutcomeOK labels successful ingress requests.
@@ -88,6 +92,8 @@ const (
 	ResultStatusCode = "status_code"
 	// ResultQueueFull labels backend work that degraded because a bounded queue filled.
 	ResultQueueFull = "queue_full"
+	// ResultCanceled labels backend work its caller cancelled before the backend answered.
+	ResultCanceled = "canceled"
 	// ResultTimeout labels backend work that exceeded its timeout.
 	ResultTimeout = "timeout"
 
@@ -1113,4 +1119,15 @@ func BoolLabel(value bool) string {
 	}
 
 	return "false"
+}
+
+// ClientCanceled reports whether err ended an ingress request only because its client went away: the request
+// context was cancelled (not timed out) and err is that cancellation, as a wrapped context.Canceled or a gRPC
+// Canceled status. A cancellation the proxy caused itself while the client is still connected is not one.
+func ClientCanceled(ctx context.Context, err error) bool {
+	if err == nil || ctx == nil || !errors.Is(ctx.Err(), context.Canceled) {
+		return false
+	}
+
+	return errors.Is(err, context.Canceled) || status.Code(err) == grpccodes.Canceled
 }

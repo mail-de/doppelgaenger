@@ -115,6 +115,12 @@ If a Primary session cannot be created, the client receives 503. A Primary
 request or response error produces 502. A Shadow failure changes neither a
 successful Primary status nor body.
 
+A client that closes the request before the Primary answers is not a Primary
+failure: the request ends with status 499, is logged as `client_closed_request`
+at NOTICE with the same request fields as `primary_request_failed`, and is
+counted with the ingress outcome `client_canceled`. A Primary call the proxy
+cancels itself, for example at a deadline, stays a Primary failure.
+
 ## Path rules
 
 `path_rules` is an ordered list. Rules match the inbound path before path

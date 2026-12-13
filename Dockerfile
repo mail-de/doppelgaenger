@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-ARG GO_IMAGE=golang:1.27.4-alpine3.23
-ARG CERTS_IMAGE=alpine:3.23
+ARG GO_IMAGE=golang:1.27.5-alpine3.24
+ARG CERTS_IMAGE=alpine:3.24
 ARG RUNTIME_IMAGE=scratch
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS builder

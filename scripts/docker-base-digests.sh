@@ -4,8 +4,8 @@
 
 set -euo pipefail
 
-certs_image="${CERTS_IMAGE:-alpine:3.23}"
-golang_image="${GO_IMAGE:-golang:1.27.4-alpine3.23}"
+certs_image="${CERTS_IMAGE:-alpine:3.24}"
+golang_image="${GO_IMAGE:-golang:1.27.5-alpine3.24}"
 
 hash_cmd() {
 	if command -v sha256sum >/dev/null 2>&1; then
