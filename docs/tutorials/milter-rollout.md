@@ -80,9 +80,10 @@ Treat these as loss of Shadow coverage even when mail continues through Primary:
 - `shadow_started=false` after Shadow was enabled
 - non-empty `shadow_err` or `compare_err`
 
-Treat `milter_primary_failed`, `milter_primary_empty`, and client connection
-closures as Primary-path incidents. The MTA's configured Milter failure policy
-then controls the SMTP result.
+Treat `milter_primary_failed`, `milter_primary_empty`, `milter_read_failed`,
+and `milter_client_closed_early` as Primary-path incidents. A connection close
+after `QUIT` is the normal end of a Milter session and is not an incident. The
+MTA's configured Milter failure policy then controls the SMTP result.
 
 Only raise the sample after complete SMTP-to-final-state proof remains healthy.
 For the exact protocol boundary, read [Milter mode](../operator/milter.md).

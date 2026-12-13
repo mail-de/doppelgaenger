@@ -53,10 +53,10 @@ func (s *macroState) observe(frame protocol.MilterFrame) []slog.Attr {
 
 	attrs := s.snapshot()
 
-	switch frame.Command {
-	case 'E', 'A':
+	switch {
+	case frame.Command == 'E' || frame.Command == 'A':
 		s.clearMessage()
-	case 'K', 'Q':
+	case protocol.MilterCommandEndsSession(frame.Command):
 		s.active = map[byte]map[string]string{}
 		s.pending = map[byte]map[string]string{}
 	}
