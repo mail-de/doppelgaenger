@@ -108,13 +108,9 @@ func (h *Handler) startGRPCObservation(ctx context.Context, rpcCtx *grpcRPCConte
 			span.SetAttributes(attribute.String(callerAuthCauseAttribute, rpcCtx.callerAuthCause))
 		}
 
-		if rpcCtx.spanErr != nil || rpcCtx.primaryStatus != codes.OK {
-			description := rpcCtx.primaryStatus.String()
-			if rpcCtx.spanErr != nil {
-				description = rpcCtx.spanErr.Error()
-			}
-
-			span.SetStatus(otelcodes.Error, description)
+		failure, recordedErr := grpcIngressSpanResult(rpcCtx)
+		if failure != "" {
+			span.SetStatus(otelcodes.Error, failure)
 		}
 
 		h.observability.ObserveIngressRequest(
@@ -126,10 +122,25 @@ func (h *Handler) startGRPCObservation(ctx context.Context, rpcCtx *grpcRPCConte
 			observability.BoolLabel(rpcCtx.shadowStarted),
 			time.Since(rpcCtx.started),
 		)
-		h.observability.EndSpan(span, rpcCtx.spanErr)
+		h.observability.EndSpan(span, recordedErr)
 	}
 
 	return requestCtx, traceID, finish
+}
+
+// grpcIngressSpanResult returns the error status description of the ingress span ("" for none) and the error it
+// records. An RPC its caller cancelled is no server-side failure, so its span ends without either.
+func grpcIngressSpanResult(rpcCtx *grpcRPCContext) (string, error) {
+	switch {
+	case rpcCtx.outcome == observability.OutcomeClientCanceled:
+		return "", nil
+	case rpcCtx.spanErr != nil:
+		return rpcCtx.spanErr.Error(), rpcCtx.spanErr
+	case rpcCtx.primaryStatus != codes.OK:
+		return rpcCtx.primaryStatus.String(), nil
+	default:
+		return "", nil
+	}
 }
 
 func (h *Handler) startBackendSpan(ctx context.Context, targetLabel string, fullMethod string, target *Target) (context.Context, trace.Span) {
@@ -158,18 +169,23 @@ func (h *Handler) startBackendSpan(ctx context.Context, targetLabel string, full
 	)
 }
 
-func (h *Handler) finishBackendObservation(ctx context.Context, span trace.Span, targetLabel string, fullMethod string, result grpcStreamResult, err error) {
+// finishBackendObservation records the metric and span of a backend call; clientCanceled is the ingress decision
+// that the caller cancelled the RPC, so both views classify the call once and alike.
+func (h *Handler) finishBackendObservation(
+	ctx context.Context,
+	span trace.Span,
+	targetLabel string,
+	fullMethod string,
+	result grpcStreamResult,
+	err error,
+	clientCanceled bool,
+) {
 	if h == nil || h.observability == nil {
 		return
 	}
 
 	statusLabel := grpcStatusLabel(result.StatusCode)
-	resultLabel := grpcBackendMetricResult(result, err)
-
-	spanErr := err
-	if spanErr == nil && result.Err != "" {
-		spanErr = errors.New(result.Err)
-	}
+	resultLabel, spanErr := grpcBackendCallResult(clientCanceled, result, err)
 
 	if span != nil {
 		span.SetAttributes(
@@ -178,7 +194,7 @@ func (h *Handler) finishBackendObservation(ctx context.Context, span trace.Span,
 			attribute.String(observability.LabelResult, resultLabel),
 		)
 
-		if spanErr != nil || result.StatusCode != codes.OK {
+		if !clientCanceled && (spanErr != nil || result.StatusCode != codes.OK) {
 			description := statusLabel
 			if spanErr != nil {
 				description = spanErr.Error()
@@ -190,6 +206,21 @@ func (h *Handler) finishBackendObservation(ctx context.Context, span trace.Span,
 
 	h.observability.ObserveBackendRequest(ctx, ProtocolName, targetLabel, fullMethod, statusLabel, resultLabel, result.Duration)
 	h.observability.EndSpan(span, spanErr)
+}
+
+// grpcBackendCallResult returns the metric result label of a backend call and the error its span records. A call
+// its caller cancelled is no backend failure: it is labelled canceled and records no error.
+func grpcBackendCallResult(clientCanceled bool, result grpcStreamResult, err error) (string, error) {
+	if clientCanceled {
+		return observability.ResultCanceled, nil
+	}
+
+	spanErr := err
+	if spanErr == nil && result.Err != "" {
+		spanErr = errors.New(result.Err)
+	}
+
+	return grpcBackendMetricResult(result, err), spanErr
 }
 
 func (h *Handler) finishShadowObservation(ctx context.Context, fullMethod string, result grpcStreamResult) {
@@ -216,9 +247,21 @@ func (h *Handler) finishComparisonObservation(ctx context.Context, result grpcCo
 	h.observability.ObserveComparison(ctx, ProtocolName, grpcComparisonMetricResult(result))
 }
 
-func grpcIngressOutcome(err error) string {
+// ingressOutcome classifies how an RPC ended for the ingress metric; ctx is the caller's stream context. A forced
+// stop cancels every stream on the server side, so a cancellation then is not counted as the caller's.
+func (h *Handler) ingressOutcome(ctx context.Context, err error) string {
+	return grpcIngressOutcome(err, observability.ClientCanceled(ctx, err) && !h.forceStopping.Load())
+}
+
+// grpcIngressOutcome maps the primary error of an RPC to its ingress outcome. A caller that cancelled the RPC is
+// client_canceled, not a primary error.
+func grpcIngressOutcome(err error, clientCanceled bool) string {
 	if err == nil {
 		return observability.OutcomeOK
+	}
+
+	if clientCanceled {
+		return observability.OutcomeClientCanceled
 	}
 
 	if status.Code(err) == codes.DeadlineExceeded {

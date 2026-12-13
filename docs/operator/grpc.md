@@ -83,6 +83,14 @@ Primary request and response streaming continues. Shadow target errors,
 timeouts, and non-final streams are comparison errors, not replacements for the
 Primary status or messages.
 
+A caller that cancels the RPC before the Primary finished is not a Primary
+failure. The `grpc_proxy` record is logged at NOTICE with `client_canceled=true`,
+also when the cut-off request makes Shadow fail; the ingress outcome is
+`client_canceled` and the ingress span ends without error. The outcome is decided
+before the Shadow wait, so a caller that gives up while Shadow finishes does not
+hide a Primary failure. Streams cancelled by a forced shutdown stay Primary
+errors.
+
 ## Rules
 
 `grpc_rules` is ordered and first-match-wins. A rule matches an exact service

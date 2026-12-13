@@ -8,7 +8,11 @@ import (
 	"google.golang.org/grpc/codes"
 
 	"doppelgaenger/internal/logging"
+	"doppelgaenger/internal/observability"
 )
+
+// grpcClientCanceledField marks an RPC result record whose caller cancelled the RPC.
+const grpcClientCanceledField = "client_canceled"
 
 func (h *Handler) logRPCResult(
 	rpcCtx *grpcRPCContext,
@@ -28,7 +32,7 @@ func (h *Handler) logRPCResult(
 		return
 	}
 
-	level := logging.ResultLevel(compareResult.Diff, shadowResult.Err != "" || compareResult.Err != "", primaryResult.Err != "")
+	level := grpcResultLevel(rpcCtx, primaryResult, shadowResult, compareResult)
 	if !h.logger.Enabled(context.Background(), level) {
 		return
 	}
@@ -38,6 +42,10 @@ func (h *Handler) logRPCResult(
 	}
 
 	attrs := grpcBaseLogAttributes(rpcCtx, fullMethod, decision)
+	if rpcCtx.outcome == observability.OutcomeClientCanceled {
+		attrs = append(attrs, slog.Bool(grpcClientCanceledField, true))
+	}
+
 	for _, fields := range [][]slog.Attr{rpcCtx.requestProtobuf.Attributes(), rpcCtx.responseProtobuf.Attributes(), shadowResult.ProtobufFields} {
 		for _, field := range fields {
 			attrs = append(attrs, field)
@@ -56,6 +64,16 @@ func (h *Handler) logRPCResult(
 	attrs = append(attrs, grpcFailoverLogAttributes("shadow", shadowResult)...)
 	attrs = append(attrs, grpcCompareLogAttributes(compareResult)...)
 	h.logger.Log(context.Background(), level, "grpc_proxy", attrs...)
+}
+
+// grpcResultLevel returns the severity of an RPC result record. An RPC its caller cancelled is no primary failure,
+// and a shadow error or difference after it is an artifact of the cut-off request, so it is a notice record.
+func grpcResultLevel(rpcCtx *grpcRPCContext, primaryResult, shadowResult grpcStreamResult, compareResult grpcCompareResult) slog.Level {
+	if rpcCtx.outcome == observability.OutcomeClientCanceled {
+		return logging.LevelNotice
+	}
+
+	return logging.ResultLevel(compareResult.Diff, shadowResult.Err != "" || compareResult.Err != "", primaryResult.Err != "")
 }
 
 func (h *Handler) shouldSuppressRPCLog(

@@ -646,12 +646,19 @@ func newShadowContext(method, path string, header http.Header) *gin.Context {
 
 func performRuntimeRequest(t *testing.T, handler *Handler, method, path string, header http.Header) *httptest.ResponseRecorder {
 	t.Helper()
+
+	return performRuntimeRequestWithContext(context.Background(), t, handler, method, path, header)
+}
+
+// performRuntimeRequestWithContext runs one request through the handler with the given client request context.
+func performRuntimeRequestWithContext(ctx context.Context, t *testing.T, handler *Handler, method, path string, header http.Header) *httptest.ResponseRecorder {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 
-	req := httptest.NewRequest(method, path, nil)
+	req := httptest.NewRequestWithContext(ctx, method, path, nil)
 	if header != nil {
 		req.Header = header.Clone()
 	}

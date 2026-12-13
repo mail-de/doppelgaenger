@@ -35,8 +35,10 @@ type Handler struct {
 	callerHTTPError error
 	callerAuth      callerAuthRuntime
 	requestID       atomic.Uint64
-	randMu          sync.Mutex
-	rng             *rand.Rand
+	// forceStopping is set right before the server cancels every stream on a forced stop.
+	forceStopping atomic.Bool
+	randMu        sync.Mutex
+	rng           *rand.Rand
 }
 
 // NewHandler constructs the generic gRPC unknown-service handler.
@@ -248,13 +250,15 @@ func (h *Handler) finishRPCResult(
 	primaryResult grpcStreamResult,
 	primaryErr error,
 ) {
+	// Classify before waiting for the shadow: a caller that gives up during that wait must not hide a primary failure.
+	rpcCtx.outcome = h.ingressOutcome(streamCtx, primaryErr)
+
 	shadowResult := shadow.Wait(h.cfg.GRPCShadowTimeout)
 	compareResult := h.compareRPCResult(decision, shadowDecision, primaryResult, shadowResult)
-	h.finishBackendObservation(primaryCtx, primarySpan, "primary", fullMethod, primaryResult, primaryErr)
+	h.finishBackendObservation(primaryCtx, primarySpan, "primary", fullMethod, primaryResult, primaryErr, rpcCtx.outcome == observability.OutcomeClientCanceled)
 	h.finishShadowObservation(streamCtx, fullMethod, shadowResult)
 	h.finishComparisonObservation(streamCtx, compareResult)
 
-	rpcCtx.outcome = grpcIngressOutcome(primaryErr)
 	rpcCtx.spanErr = primaryErr
 	rpcCtx.primaryStatus = primaryResult.StatusCode
 	rpcCtx.shadowStarted = shadowResult.Started

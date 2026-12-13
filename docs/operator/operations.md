@@ -137,6 +137,11 @@ With `primary_failover` enabled, a 502 after a connect failure means every
 allowed attempt failed; `primary_attempts` in `primary_request_failed` shows how
 many were made.
 
+`client_closed_request` records (NOTICE, status 499) are clients that went away
+before the Primary answered, for example during a rolling restart or when a
+scanner drops its connection. They need no action unless their rate rises
+together with Primary latency.
+
 ## Upgrading backends one at a time
 
 Enable `primary_failover` (and optionally `shadow_failover`) before a rolling

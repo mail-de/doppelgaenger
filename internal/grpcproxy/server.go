@@ -133,7 +133,7 @@ func stopServer(ctx context.Context, srv *Server) error {
 
 	var stopErr error
 	if grpcServer != nil {
-		stopErr = errors.Join(stopErr, stopGRPCServer(ctx, grpcServer))
+		stopErr = errors.Join(stopErr, stopGRPCServer(ctx, grpcServer, srv.Handler))
 	} else if listener != nil {
 		stopErr = errors.Join(stopErr, listener.Close())
 	}
@@ -259,7 +259,9 @@ func serveGRPCAsync(
 	_ = shutdowner.Shutdown(fx.ExitCode(1))
 }
 
-func stopGRPCServer(ctx context.Context, grpcServer *grpc.Server) error {
+// stopGRPCServer stops gracefully and forces the stop when ctx ends first. Before forcing, it marks the handler so
+// that the streams the forced stop cancels are not counted as caller cancellations.
+func stopGRPCServer(ctx context.Context, grpcServer *grpc.Server, handler *Handler) error {
 	done := make(chan struct{})
 
 	go func() {
@@ -271,6 +273,10 @@ func stopGRPCServer(ctx context.Context, grpcServer *grpc.Server) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
+		if handler != nil {
+			handler.forceStopping.Store(true)
+		}
+
 		grpcServer.Stop()
 
 		return ctx.Err()

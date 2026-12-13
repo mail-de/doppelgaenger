@@ -67,8 +67,14 @@ The retry counter only moves when `primary_failover` or `shadow_failover` is
 enabled; see [Retry and failover](failover.md#observability).
 
 Comparison results use `same`, `diff`, `error`, or `skipped`. Ingress outcomes
-include `ok`, `bad_request`, `primary_error`, `timeout`, and `error` where the
-protocol path can produce them. gRPC caller authentication adds
+include `ok`, `bad_request`, `primary_error`, `timeout`, `client_canceled`, and
+`error` where the protocol path can produce them. `client_canceled` counts HTTP
+requests and gRPC calls whose client went away before the Primary answered; they
+are not Primary errors, are logged at NOTICE, and carry no error on the ingress
+span. Their Primary backend call is counted in
+`doppelgaenger_backend_requests_total` with `result="canceled"`, not `error`.
+Calls the proxy cancels itself (attempt timeouts, a forced gRPC shutdown) keep
+their error classification. gRPC caller authentication adds
 `caller_auth_rejected`, `caller_auth_unavailable`, and `caller_auth_canceled`; see
 [Caller authentication](grpc.md#caller-authentication).
 
@@ -153,6 +159,7 @@ process or use the existing Unix SIGHUP re-exec reload to apply changes.
 
 Clean request results use `info`. Comparison differences use `notice`; Shadow
 and comparison failures use `warn`, and primary transport failures use `error`.
+Requests whose client went away before the Primary answered use `notice`.
 Startup, listener, runtime security, and reload events use `notice`. Existing
 warning and error events keep their severities. `notice` is rendered as `NOTICE`
 in both JSON and text output. A threshold includes all higher severities.

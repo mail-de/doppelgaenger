@@ -121,6 +121,17 @@ type backendObservation struct {
 	statusCode int
 }
 
+// settleCanceled turns an observation whose call the caller cancelled (ctx is the caller's context, not an attempt
+// context) into a canceled result without error: the backend did not fail.
+func (o *backendObservation) settleCanceled(ctx context.Context) {
+	if !observability.ClientCanceled(ctx, o.err) {
+		return
+	}
+
+	o.result = observability.ResultCanceled
+	o.err = nil
+}
+
 // NewRequester initializes a direct backend requester.
 func NewRequester(kind Kind, bases []*url.URL, selector Selector, upstreamTLS *tls.Config, maxBody int64, clientCfg HTTPClientConfig, obs *observability.Observability, opts ...RequesterOption) Requester {
 	if len(bases) > 1 && selector == nil {
@@ -312,6 +323,8 @@ func (p *requester) finishBackendObservation(ctx context.Context, item Request, 
 	if p.obs == nil {
 		return
 	}
+
+	observation.settleCanceled(requestContext(item))
 
 	if span != nil {
 		span.SetAttributes(
