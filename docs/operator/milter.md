@@ -95,6 +95,16 @@ state, Primary and Shadow decisions, raw-difference flag, decision-difference
 flag, and comparison error. `milter_shadow_queue_full` and
 `milter_shadow_session_failed` identify connection-local Shadow degradation.
 
+The MTA ends every Milter session with `QUIT` and then closes the connection.
+Doppelgaenger logs that routine close, and a close before the first frame, as
+`milter_client_closed` at debug level. A close between frames in the middle of
+a session means the MTA gave up on it, for example after its own Milter
+timeout, and is logged as `milter_client_closed_early` at warning level with
+`last_command`. A connection that ends inside a frame, a frame that announces
+more than 16 MiB, and other transport read failures are logged as
+`milter_read_failed` at error level. Probes and health checks that speak a
+frame should send `QUIT` before they close; `milterprobe` does.
+
 `log_only_on_diff` does not currently suppress Milter result logs.
 
 ## Production verification

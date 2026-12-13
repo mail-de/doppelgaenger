@@ -4,6 +4,7 @@ package milterproxy
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -107,11 +108,15 @@ func (h *Handler) HandleConn(conn net.Conn) {
 		defer shadowWorker.Close()
 	}
 
+	var lastCommand byte
+
 	for {
 		frame, err := protocol.ReadFrame(conn)
-		if h.shouldStopMilterLoop(err) {
+		if h.shouldStopMilterLoop(err, lastCommand) {
 			return
 		}
+
+		lastCommand = frame.Command
 
 		if !h.handleFrame(ctx, conn, primarySession, shadowWorker, shadowEnabled, frame) {
 			return
@@ -119,9 +124,17 @@ func (h *Handler) HandleConn(conn net.Conn) {
 	}
 }
 
-func (h *Handler) shouldStopMilterLoop(err error) bool {
+// shouldStopMilterLoop reports whether a frame read ends the connection loop. lastCommand is the command of the
+// previous frame, or zero before the first one.
+func (h *Handler) shouldStopMilterLoop(err error, lastCommand byte) bool {
 	if err == nil {
 		return false
+	}
+
+	if errors.Is(err, io.EOF) {
+		h.logClientClose(lastCommand)
+
+		return true
 	}
 
 	if errors.Is(err, net.ErrClosed) || strings.Contains(err.Error(), "closed") {
@@ -131,6 +144,19 @@ func (h *Handler) shouldStopMilterLoop(err error) bool {
 	h.logger.Error("milter_read_failed", "err", err)
 
 	return true
+}
+
+// logClientClose logs a clean close by the MTA between frames. The MTA ends every session with QUIT, so a close after
+// a session-ending command or before any frame is routine; a close in the middle of a session means the MTA gave up
+// on it.
+func (h *Handler) logClientClose(lastCommand byte) {
+	if lastCommand == 0 || protocol.MilterCommandEndsSession(lastCommand) {
+		h.logger.Debug("milter_client_closed")
+
+		return
+	}
+
+	h.logger.Warn("milter_client_closed_early", "last_command", string(lastCommand))
 }
 
 func (h *Handler) handleFrame(ctx context.Context, conn net.Conn, primarySession protocol.TestSession, shadowWorker *milterShadowWorker, shadowEnabled bool, frame protocol.MilterFrame) bool {

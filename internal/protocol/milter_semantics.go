@@ -20,6 +20,15 @@ const (
 	milterUnknownCommand = 'U'
 )
 
+// MilterQuitCommand is the MTA command that ends a Milter session and its connection.
+const MilterQuitCommand = milterQuitCommand
+
+// MilterCommandEndsSession reports whether an MTA command ends the current Milter session: QUIT, or QUIT_NC when the
+// MTA keeps the connection for a new session.
+func MilterCommandEndsSession(command byte) bool {
+	return command == milterQuitCommand || command == milterQuitNCCommand
+}
+
 // MilterCommandExpectsResponse reports whether an MTA command starts a
 // request/reply turn. The current profile applies no-reply semantics to all
 // state-carrying MTA transaction commands below. It expects replies to option
