@@ -102,8 +102,8 @@ a session means the MTA gave up on it, for example after its own Milter
 timeout, and is logged as `milter_client_closed_early` at warning level with
 `last_command`. A connection that ends inside a frame, a frame that announces
 more than 16 MiB, and other transport read failures are logged as
-`milter_read_failed` at error level. A connection that Doppelgaenger itself
-closed during shutdown ends without a log line.
+`milter_read_failed` at error level. Probes and health checks that speak a
+frame should send `QUIT` before they close; `milterprobe` does.
 
 `log_only_on_diff` does not currently suppress Milter result logs.
 

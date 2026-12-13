@@ -66,6 +66,9 @@ func runProbe(addr string, command byte, payload []byte, timeout time.Duration) 
 		return probeResult{}, err
 	}
 
+	// End the session like an MTA so the proxy records a routine close instead of an early one.
+	_, _ = conn.Write(protocol.EncodeFrame(protocol.MilterQuitCommand, nil))
+
 	return probeResult{
 		Decision: decisionForCommand(frame.Command),
 		Command:  string(frame.Command),
