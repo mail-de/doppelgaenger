@@ -2,7 +2,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -58,7 +57,7 @@ func runProbe(addr string, command byte, payload []byte, timeout time.Duration) 
 		return probeResult{}, deadlineErr
 	}
 
-	if _, err := conn.Write(encodeMilterFrame(command, payload)); err != nil {
+	if _, err := conn.Write(protocol.EncodeFrame(command, payload)); err != nil {
 		return probeResult{}, err
 	}
 
@@ -97,14 +96,4 @@ func decisionForCommand(command byte) string {
 	default:
 		return "unknown"
 	}
-}
-
-func encodeMilterFrame(command byte, payload []byte) []byte {
-	frameLen := 1 + len(payload)
-	buffer := make([]byte, 4+frameLen)
-	binary.BigEndian.PutUint32(buffer[:4], uint32(frameLen))
-	buffer[4] = command
-	copy(buffer[5:], payload)
-
-	return buffer
 }

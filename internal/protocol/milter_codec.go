@@ -61,6 +61,12 @@ func readMilterFrame(reader io.Reader) (MilterFrame, error) {
 	return frame, nil
 }
 
+// EncodeFrame encodes one Milter frame from a command and its payload.
+func EncodeFrame(command byte, payload []byte) []byte {
+	return encodeMilterFrame(command, payload)
+}
+
+// encodeMilterFrame builds the length-prefixed wire form of one frame.
 func encodeMilterFrame(command byte, payload []byte) []byte {
 	frameLen := 1 + len(payload)
 	buffer := make([]byte, 4+frameLen)
